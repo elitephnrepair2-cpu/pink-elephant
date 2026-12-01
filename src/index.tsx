@@ -1,3 +1,4 @@
+import { formatCheckIn, enableAutofocus } from './captureAndTime';
 import React, { useState, useEffect, useMemo } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createClient } from '@supabase/supabase-js';
@@ -252,7 +253,7 @@ const ImageCapture = ({
           if (event.target?.result) {
             const res = event.target.result as string;
             onCapture(res);
-            compressImage(res, 800, 0.65).then(compressed => {
+            compressImage(res, 1600, 0.85).then(compressed => {
               onCapture(compressed);
               setTimeout(() => {
                 processImageForBarcode(compressed);
@@ -295,7 +296,7 @@ const ImageCapture = ({
           let stream: MediaStream;
           try {
             stream = await navigator.mediaDevices.getUserMedia({
-              video: { facingMode: 'environment' }
+              video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false
             });
           } catch (err) {
             console.warn("Environment camera failed, trying any video device:", err);
@@ -310,6 +311,9 @@ const ImageCapture = ({
           }
 
           activeStream = stream;
+          const track = stream.getVideoTracks()[0];
+          if (track) await enableAutofocus(track);
+          if (isCancelled) { stream.getTracks().forEach(track => track.stop()); return; }
           if (videoRef.current) {
             videoRef.current.srcObject = stream;
           }
@@ -337,7 +341,7 @@ const ImageCapture = ({
     setIsCameraOpen(true);
   };
 
-  const compressImage = (base64Str: string, maxWidth: number = 800, quality: number = 0.65): Promise<string> => {
+  const compressImage = (base64Str: string, maxWidth: number = 1600, quality: number = 0.85): Promise<string> => {
     return new Promise((resolve) => {
       let img = new Image();
       img.src = base64Str;
@@ -367,9 +371,10 @@ const ImageCapture = ({
       const canvas = canvasRef.current;
       const context = canvas.getContext('2d');
 
-      let width = video.videoWidth || 800;
-      let height = video.videoHeight || 600;
-      const maxWidth = 800;
+      if (video.readyState < 2 || !video.videoWidth || !video.videoHeight || !context) return;
+      let width = video.videoWidth;
+      let height = video.videoHeight;
+      const maxWidth = 1600;
 
       if (width > maxWidth) {
         height = Math.round((height * maxWidth) / width);
@@ -381,7 +386,7 @@ const ImageCapture = ({
       context?.drawImage(video, 0, 0, width, height);
 
       // Single-pass direct scale JPEG compression
-      const compressed = canvas.toDataURL('image/jpeg', 0.65);
+      const compressed = canvas.toDataURL('image/jpeg', 0.85);
 
       // 1. Instantly display photo preview on screen (0ms delay)
       onCapture(compressed);
@@ -454,7 +459,7 @@ const ImageCapture = ({
             </div>
 
             <div className="relative w-full max-w-lg">
-              <video ref={videoRef} autoPlay playsInline className="w-full rounded-2xl shadow-2xl border-2 border-slate-700" />
+              <video ref={videoRef} autoPlay muted playsInline className="w-full rounded-2xl shadow-2xl border-2 border-slate-700" />
               <canvas ref={canvasRef} className="hidden" />
 
               <div className="absolute inset-4 sm:inset-6 border-2 border-dashed border-amber-400 rounded-xl pointer-events-none flex flex-col items-center justify-between p-4 bg-amber-400/5">
@@ -467,6 +472,13 @@ const ImageCapture = ({
               </div>
             </div>
 
+            <p className="mt-4 text-sm text-white text-center max-w-lg">Hold the ID a little farther away in good light and pause until the details look sharp.</p>
+            <button type="button" className="mt-3 px-4 py-3 bg-white/20 text-white rounded-xl font-bold" onClick={() => {
+              const stream = videoRef.current?.srcObject as MediaStream | null;
+              stream?.getTracks().forEach(track => track.stop());
+              stopCamera();
+              triggerFileFallback();
+            }}>Use device camera instead</button>
             <div className="mt-6 flex gap-4 w-full max-w-lg">
               <button onClick={capture} className="flex-1 py-4 bg-primary text-white font-black rounded-2xl text-lg shadow-xl flex items-center justify-center gap-2">
                 <Camera size={22} /> CAPTURE FRONT OF ID
@@ -2786,7 +2798,7 @@ const PrintableDocument = ({ client }: { client: any }) => {
         {/* Client Info */}
         <div className="grid grid-cols-2 gap-x-6 gap-y-1 mb-2">
           <div className="border-b border-black pb-0.5"><strong>Name:</strong> {client.name || client.minorName}</div>
-          <div className="border-b border-black pb-0.5"><strong>Date:</strong> {client.submissionDate}</div>
+          <div className="border-b border-black pb-0.5"><strong>Paperwork submitted:</strong> {formatCheckIn(client.timestamp || client.created_at)}</div>
           <div className="border-b border-black pb-0.5"><strong>Address:</strong> {client.address}</div>
           <div className="border-b border-black pb-0.5"><strong>Phone#:</strong> {client.phone}</div>
           <div className="col-span-2 grid grid-cols-3 gap-4">

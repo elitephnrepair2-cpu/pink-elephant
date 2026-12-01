@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import { formatCheckIn, enableAutofocus } from '../src/captureAndTime.ts';
+assert.match(formatCheckIn('2026-12-01T16:15:00Z'), /10:15 AM CST/);
+assert.match(formatCheckIn('2026-07-01T16:15:00Z'), /11:15 AM CDT/);
+assert.equal(formatCheckIn(undefined), 'Not recorded');
+assert.equal(formatCheckIn('invalid'), 'Not recorded');
+let applied;
+await enableAutofocus({getCapabilities: () => ({focusMode:['continuous']}), applyConstraints: async c => {applied=c;}});
+assert.equal(applied.advanced[0].focusMode, 'continuous');
+await enableAutofocus({});
+await enableAutofocus({getCapabilities: () => ({focusMode:['continuous']}), applyConstraints: async () => {throw Error('unsupported');}});
+console.log('Timestamp and camera fallback checks passed');
