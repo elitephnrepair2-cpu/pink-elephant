@@ -1,4 +1,4 @@
-import { VISIT_TEXT, PROMO_TEXT, TEXT_DISCLOSURE, makeTextPreferences, textPreferenceStatus, textPreferencesMatch } from './textPreferences';
+import { PRIVACY_POLICY_URL, SMS_TERMS_URL, VISIT_TEXT, PROMO_TEXT, TEXT_DISCLOSURE, makeTextPreferences, textPreferenceStatus, textPreferencesMatch } from './textPreferences';
 import { formatCheckIn, enableAutofocus } from './captureAndTime';
 import React, { useState, useEffect, useMemo } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -2825,6 +2825,7 @@ const PrintableDocument = ({ client }: { client: any }) => {
             <p>Visit updates: {client.textPreferences.transactional.wording}</p>
             <p>Promotions: {client.textPreferences.promotional.wording}</p>
             <p>{client.textPreferences.disclosure}</p>
+            {client.textPreferences.policyVersion && <p>Policy version: {client.textPreferences.policyVersion}<br />Privacy Policy: {client.textPreferences.privacyPolicyUrl}<br />SMS Terms: {client.textPreferences.smsTermsUrl}</p>}
           </>}
         </div>
         {/* Acknowledgement */}
@@ -3187,6 +3188,7 @@ const ConsentFormContent = ({ type, onSubmit }: { type: FormType, onSubmit: (dat
                   <span><strong className="block">Promotions</strong><span className="text-sm">{PROMO_TEXT}</span></span>
                 </label>
                 <p id="text-preferences-details" className="text-sm text-slate-600">{TEXT_DISCLOSURE}</p>
+                <p className="text-sm text-slate-600">Read our <a href={PRIVACY_POLICY_URL} target="_blank" rel="noopener noreferrer" className="underline font-semibold">Privacy Policy</a> and <a href={SMS_TERMS_URL} target="_blank" rel="noopener noreferrer" className="underline font-semibold">SMS Terms</a> (open in a new tab).</p>
               </fieldset>
             </div>
             <FormField label="Address" name="address" value={formData.address} onChange={handleChange} icon={MapPin} required />
