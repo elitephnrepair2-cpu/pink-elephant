@@ -1,3 +1,4 @@
+import { VISIT_TEXT, PROMO_TEXT, TEXT_DISCLOSURE, makeTextPreferences, textPreferenceStatus, textPreferencesMatch } from './textPreferences';
 import { formatCheckIn, enableAutofocus } from './captureAndTime';
 import React, { useState, useEffect, useMemo } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -942,6 +943,7 @@ const App = () => {
     const submission = {
       ...restData,
       type: selectedFormType,
+      textPreferences: makeTextPreferences({ ...formData, type: selectedFormType }, now.toISOString()),
       submissionDate: now.toLocaleDateString(),
       submissionTime: now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       timestamp: now.toISOString(),
@@ -963,7 +965,7 @@ const App = () => {
       .select()
       .single();
 
-    if (insertError || !insertedData) {
+    if (insertError || !insertedData || !textPreferencesMatch(insertedData.form_data?.textPreferences, submission.textPreferences)) {
       console.error("Insert error:", insertError);
       alert("Submission failed. Please try again.");
       return;
@@ -2579,6 +2581,8 @@ const App = () => {
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-8">
                           <InfoItem label="Full Name" value={viewingForm.name || viewingForm.minorName} />
                           <InfoItem label="Phone" value={viewingForm.phone} />
+                          <InfoItem label="Visit texts" value={textPreferenceStatus(viewingForm.textPreferences?.transactional?.agreed)} />
+                          <InfoItem label="Promotional texts" value={textPreferenceStatus(viewingForm.textPreferences?.promotional?.agreed)} />
                           <InfoItem label="Address" value={viewingForm.address} />
                           <InfoItem label="City/State/Zip" value={`${viewingForm.city}, ${viewingForm.state} ${viewingForm.zip}`} />
                           {viewingForm.type === 'minor-piercing' && (
@@ -2814,6 +2818,15 @@ const PrintableDocument = ({ client }: { client: any }) => {
           )}
         </div>
 
+        <div className="border border-black p-2 mb-2 text-[9px]">
+          <strong>Optional text preferences:</strong> Visit updates: {textPreferenceStatus(client.textPreferences?.transactional?.agreed)}; Promotions: {textPreferenceStatus(client.textPreferences?.promotional?.agreed)}.
+          {client.textPreferences && <>
+            <p>Number: {client.textPreferences.phone} · Recorded: {formatCheckIn(client.textPreferences.recordedAt)}</p>
+            <p>Visit updates: {client.textPreferences.transactional.wording}</p>
+            <p>Promotions: {client.textPreferences.promotional.wording}</p>
+            <p>{client.textPreferences.disclosure}</p>
+          </>}
+        </div>
         {/* Acknowledgement */}
         <div className="font-bold mb-1 uppercase text-[8px] text-center">
           I have received a copy of applicable written care instructions and I have read and understand such written care instructions.
@@ -2914,6 +2927,8 @@ const ConsentFormContent = ({ type, onSubmit }: { type: FormType, onSubmit: (dat
     date: new Date().toISOString().split('T')[0],
     address: '',
     phone: '',
+    transactionalTexts: false,
+    promotionalTexts: false,
     city: '',
     state: '',
     zip: '',
@@ -3158,7 +3173,22 @@ const ConsentFormContent = ({ type, onSubmit }: { type: FormType, onSubmit: (dat
               <FormField label="Full Name" name="name" value={formData.name} onChange={handleChange} icon={User} required />
             )}
             <DOBPicker value={formData.dob} onChange={handleChange} required />
+            <div className="md:col-span-2 space-y-4">
             <FormField label="Phone Number" name="phone" type="tel" value={formData.phone} onChange={handleChange} icon={Phone} required />
+              <fieldset className="rounded-2xl border border-slate-200 p-4 space-y-4" aria-describedby="text-preferences-details">
+                <legend className="px-2 font-bold">Text message preferences (optional)</legend>
+                {isMinor && <p className="text-sm text-slate-600">These choices apply to the parent or guardian’s phone number.</p>}
+                <label className="flex items-start gap-3 cursor-pointer">
+                  <input type="checkbox" name="transactionalTexts" checked={formData.transactionalTexts === true} onChange={handleChange} className="mt-1 w-5 h-5 shrink-0" />
+                  <span><strong className="block">Visit updates</strong><span className="text-sm">{VISIT_TEXT}</span></span>
+                </label>
+                <label className="flex items-start gap-3 cursor-pointer">
+                  <input type="checkbox" name="promotionalTexts" checked={formData.promotionalTexts === true} onChange={handleChange} className="mt-1 w-5 h-5 shrink-0" />
+                  <span><strong className="block">Promotions</strong><span className="text-sm">{PROMO_TEXT}</span></span>
+                </label>
+                <p id="text-preferences-details" className="text-sm text-slate-600">{TEXT_DISCLOSURE}</p>
+              </fieldset>
+            </div>
             <FormField label="Address" name="address" value={formData.address} onChange={handleChange} icon={MapPin} required />
             <div className="grid grid-cols-3 gap-3">
               <div className="col-span-1"><FormField label="City" name="city" value={formData.city} onChange={handleChange} /></div>
