@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import { submissionErrorMessage } from '../src/submissionError.ts';
+assert.match(submissionErrorMessage({code:'42501'}), /refused permission/);
+assert.match(submissionErrorMessage({code:'PGRST204'}), /setup do not match/);
+assert.match(submissionErrorMessage({code:'23514'}), /required form value/);
+assert.match(submissionErrorMessage({message:'Failed to fetch'}), /connection.*interrupted/);
+assert.match(submissionErrorMessage(null), /SAVE-ERROR/);
+const privateText='Customer Jane, phone 555-123-4567';
+assert.ok(!submissionErrorMessage({code:privateText,message:privateText}).includes(privateText));
+console.log('Submission error categories and sensitive-detail redaction passed');

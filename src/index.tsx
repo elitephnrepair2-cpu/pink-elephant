@@ -1,3 +1,4 @@
+import { submissionErrorMessage } from './submissionError';
 import { PRIVACY_POLICY_URL, SMS_TERMS_URL, VISIT_TEXT, PROMO_TEXT, TEXT_DISCLOSURE, makeTextPreferences, textPreferenceStatus, textPreferencesMatch } from './textPreferences';
 import { formatCheckIn, enableAutofocus } from './captureAndTime';
 import React, { useState, useEffect, useMemo } from 'react';
@@ -965,9 +966,17 @@ const App = () => {
       .select()
       .single();
 
-    if (insertError || !insertedData || !textPreferencesMatch(insertedData.form_data?.textPreferences, submission.textPreferences)) {
-      console.error("Insert error:", insertError);
-      alert("Submission failed. Please try again.");
+    if (insertError) {
+      console.error("Consent save failed", { code: insertError.code || 'SAVE-ERROR' });
+      alert(submissionErrorMessage(insertError));
+      return;
+    }
+    if (!insertedData?.id) {
+      alert("Submission could not be confirmed. Code: SAVE-NO-RECORD. Keep this form open and ask staff to check before trying again.");
+      return;
+    }
+    if (!textPreferencesMatch(insertedData.form_data?.textPreferences, submission.textPreferences)) {
+      alert("The initial record was created, but the saved texting choices could not be verified. Code: SAVE-SMS-CHECK. Your signature has not been uploaded. Keep this form open and ask staff to check before trying again.");
       return;
     }
 
