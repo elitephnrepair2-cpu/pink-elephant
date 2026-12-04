@@ -340,7 +340,8 @@ const ImageCapture = ({
   }, [isCameraOpen]);
 
   const startCamera = () => {
-    setIsCameraOpen(true);
+    // Keep the native picker inside the tap handler for mobile browser support.
+    triggerFileFallback();
   };
 
   const compressImage = (base64Str: string, maxWidth: number = 1600, quality: number = 0.85): Promise<string> => {
@@ -432,26 +433,31 @@ const ImageCapture = ({
         </button>
       ) : (
         <div className="relative group">
-          <img src={imageSrc} className="w-full h-48 object-cover rounded-xl border-2 border-slate-200" />
+          <img src={imageSrc} alt={`${label} photo preview`} className="w-full h-48 object-contain rounded-xl border-2 border-slate-200" />
           <button
             type="button"
             onClick={() => { onCapture(''); setScanStatus(null); }}
-            className="absolute top-2 right-2 p-2 bg-red-500 text-white rounded-full shadow-lg opacity-0 group-hover:opacity-100 transition-opacity"
+            aria-label={`Remove ${label} photo`}
+            className="absolute top-2 right-2 p-2 bg-red-500 text-white rounded-full shadow-lg"
           >
             <Trash2 size={16} />
           </button>
         </div>
       )}
 
+      <div className="flex flex-wrap gap-3">
+        {imageSrc && <button type="button" onClick={startCamera} className="px-4 py-3 rounded-xl border border-slate-300 text-sm font-bold">Retake photo</button>}
+        <button type="button" onClick={() => setIsCameraOpen(true)} className="px-4 py-3 rounded-xl border border-slate-300 text-sm font-bold">Use camera on this page</button>
+      </div>
       <AnimatePresence>
         {isCameraOpen && (
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[100] bg-black flex flex-col items-center justify-center p-4"
+            className="fixed inset-0 z-[100] bg-black flex flex-col items-center overflow-y-auto p-4 pb-10"
           >
-            <div className="text-center mb-4 text-white space-y-1">
+            <div className="text-center mb-4 text-white space-y-1 shrink-0">
               <h3 className="text-xl font-black tracking-wide text-amber-300 uppercase flex items-center justify-center gap-2">
                 <Camera size={24} /> PHOTO OF FRONT OF ID
               </h3>
@@ -460,8 +466,8 @@ const ImageCapture = ({
               </p>
             </div>
 
-            <div className="relative w-full max-w-lg">
-              <video ref={videoRef} autoPlay muted playsInline className="w-full rounded-2xl shadow-2xl border-2 border-slate-700" />
+            <div className="relative w-full max-w-lg shrink-0">
+              <video ref={videoRef} autoPlay muted playsInline className="w-full max-h-[45dvh] object-contain rounded-2xl shadow-2xl border-2 border-slate-700" />
               <canvas ref={canvasRef} className="hidden" />
 
               <div className="absolute inset-4 sm:inset-6 border-2 border-dashed border-amber-400 rounded-xl pointer-events-none flex flex-col items-center justify-between p-4 bg-amber-400/5">
@@ -481,11 +487,11 @@ const ImageCapture = ({
               stopCamera();
               triggerFileFallback();
             }}>Use device camera instead</button>
-            <div className="mt-6 flex gap-4 w-full max-w-lg">
-              <button onClick={capture} className="flex-1 py-4 bg-primary text-white font-black rounded-2xl text-lg shadow-xl flex items-center justify-center gap-2">
+            <div className="mt-6 flex gap-4 w-full max-w-lg shrink-0">
+              <button type="button" onClick={capture} className="flex-1 py-4 bg-primary text-white font-black rounded-2xl text-lg shadow-xl flex items-center justify-center gap-2">
                 <Camera size={22} /> CAPTURE FRONT OF ID
               </button>
-              <button onClick={stopCamera} className="px-8 py-4 bg-white/20 text-white font-bold rounded-2xl text-lg backdrop-blur-md">CANCEL</button>
+              <button type="button" onClick={stopCamera} className="px-8 py-4 bg-white/20 text-white font-bold rounded-2xl text-lg backdrop-blur-md">CANCEL</button>
             </div>
           </motion.div>
         )}
