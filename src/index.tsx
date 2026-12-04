@@ -1,6 +1,6 @@
 import { submissionErrorMessage } from './submissionError';
 import { PRIVACY_POLICY_URL, SMS_TERMS_URL, VISIT_TEXT, PROMO_TEXT, TEXT_DISCLOSURE, makeTextPreferences, textPreferenceStatus, textPreferencesMatch } from './textPreferences';
-import { formatCheckIn, enableAutofocus } from './captureAndTime';
+import { formatCheckIn } from './captureAndTime';
 import React, { useState, useEffect, useMemo } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createClient } from '@supabase/supabase-js';
@@ -237,12 +237,9 @@ const ImageCapture = ({
   imageSrc?: string;
   onIDParsed?: (parsed: ParsedIDData) => void;
 }) => {
-  const [isCameraOpen, setIsCameraOpen] = useState(false);
   const [scanStatus, setScanStatus] = useState<string | null>(null);
-  const videoRef = React.useRef<HTMLVideoElement>(null);
-  const canvasRef = React.useRef<HTMLCanvasElement>(null);
 
-  const triggerFileFallback = () => {
+  const openDeviceCamera = () => {
     const fileInput = document.createElement('input');
     fileInput.type = 'file';
     fileInput.accept = 'image/*';
@@ -288,60 +285,9 @@ const ImageCapture = ({
     }
   };
 
-  useEffect(() => {
-    let activeStream: MediaStream | null = null;
-    let isCancelled = false;
-
-    if (isCameraOpen) {
-      const initCamera = async () => {
-        try {
-          let stream: MediaStream;
-          try {
-            stream = await navigator.mediaDevices.getUserMedia({
-              video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false
-            });
-          } catch (err) {
-            console.warn("Environment camera failed, trying any video device:", err);
-            stream = await navigator.mediaDevices.getUserMedia({
-              video: true
-            });
-          }
-
-          if (isCancelled) {
-            stream.getTracks().forEach(track => track.stop());
-            return;
-          }
-
-          activeStream = stream;
-          const track = stream.getVideoTracks()[0];
-          if (track) await enableAutofocus(track);
-          if (isCancelled) { stream.getTracks().forEach(track => track.stop()); return; }
-          if (videoRef.current) {
-            videoRef.current.srcObject = stream;
-          }
-        } catch (err) {
-          console.error("Camera access failed:", err);
-          if (!isCancelled) {
-            setIsCameraOpen(false);
-            triggerFileFallback();
-          }
-        }
-      };
-
-      initCamera();
-    }
-
-    return () => {
-      isCancelled = true;
-      if (activeStream) {
-        activeStream.getTracks().forEach(track => track.stop());
-      }
-    };
-  }, [isCameraOpen]);
-
   const startCamera = () => {
     // Keep the native picker inside the tap handler for mobile browser support.
-    triggerFileFallback();
+    openDeviceCamera();
   };
 
   const compressImage = (base64Str: string, maxWidth: number = 1600, quality: number = 0.85): Promise<string> => {
@@ -366,44 +312,6 @@ const ImageCapture = ({
       };
       img.onerror = () => resolve(base64Str);
     });
-  };
-
-  const capture = () => {
-    if (videoRef.current && canvasRef.current) {
-      const video = videoRef.current;
-      const canvas = canvasRef.current;
-      const context = canvas.getContext('2d');
-
-      if (video.readyState < 2 || !video.videoWidth || !video.videoHeight || !context) return;
-      let width = video.videoWidth;
-      let height = video.videoHeight;
-      const maxWidth = 1600;
-
-      if (width > maxWidth) {
-        height = Math.round((height * maxWidth) / width);
-        width = maxWidth;
-      }
-
-      canvas.width = width;
-      canvas.height = height;
-      context?.drawImage(video, 0, 0, width, height);
-
-      // Single-pass direct scale JPEG compression
-      const compressed = canvas.toDataURL('image/jpeg', 0.85);
-
-      // 1. Instantly display photo preview on screen (0ms delay)
-      onCapture(compressed);
-      stopCamera();
-
-      // 2. Background barcode scan (non-blocking microtask)
-      setTimeout(() => {
-        processImageForBarcode(compressed);
-      }, 30);
-    }
-  };
-
-  const stopCamera = () => {
-    setIsCameraOpen(false);
   };
 
   return (
@@ -447,55 +355,8 @@ const ImageCapture = ({
 
       <div className="flex flex-wrap gap-3">
         {imageSrc && <button type="button" onClick={startCamera} className="px-4 py-3 rounded-xl border border-slate-300 text-sm font-bold">Retake photo</button>}
-        <button type="button" onClick={() => setIsCameraOpen(true)} className="px-4 py-3 rounded-xl border border-slate-300 text-sm font-bold">Use camera on this page</button>
       </div>
-      <AnimatePresence>
-        {isCameraOpen && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[100] bg-black flex flex-col items-center overflow-y-auto p-4 pb-10"
-          >
-            <div className="text-center mb-4 text-white space-y-1 shrink-0">
-              <h3 className="text-xl font-black tracking-wide text-amber-300 uppercase flex items-center justify-center gap-2">
-                <Camera size={24} /> PHOTO OF FRONT OF ID
-              </h3>
-              <p className="text-xs text-slate-200 font-semibold bg-white/10 px-4 py-1.5 rounded-full inline-block backdrop-blur-sm">
-                Line up the FRONT face of your ID (showing photo & details)
-              </p>
-            </div>
 
-            <div className="relative w-full max-w-lg shrink-0">
-              <video ref={videoRef} autoPlay muted playsInline className="w-full max-h-[45dvh] object-contain rounded-2xl shadow-2xl border-2 border-slate-700" />
-              <canvas ref={canvasRef} className="hidden" />
-
-              <div className="absolute inset-4 sm:inset-6 border-2 border-dashed border-amber-400 rounded-xl pointer-events-none flex flex-col items-center justify-between p-4 bg-amber-400/5">
-                <span className="bg-amber-400 text-slate-950 text-xs font-black px-3 py-1 rounded-full shadow-md">
-                  POSITION FRONT OF ID HERE
-                </span>
-                <span className="bg-black/75 text-amber-200 text-[11px] font-bold px-3 py-1 rounded-full backdrop-blur-sm">
-                  Must show Photo, Full Legal Name & DOB
-                </span>
-              </div>
-            </div>
-
-            <p className="mt-4 text-sm text-white text-center max-w-lg">Hold the ID a little farther away in good light and pause until the details look sharp.</p>
-            <button type="button" className="mt-3 px-4 py-3 bg-white/20 text-white rounded-xl font-bold" onClick={() => {
-              const stream = videoRef.current?.srcObject as MediaStream | null;
-              stream?.getTracks().forEach(track => track.stop());
-              stopCamera();
-              triggerFileFallback();
-            }}>Use device camera instead</button>
-            <div className="mt-6 flex gap-4 w-full max-w-lg shrink-0">
-              <button type="button" onClick={capture} className="flex-1 py-4 bg-primary text-white font-black rounded-2xl text-lg shadow-xl flex items-center justify-center gap-2">
-                <Camera size={22} /> CAPTURE FRONT OF ID
-              </button>
-              <button type="button" onClick={stopCamera} className="px-8 py-4 bg-white/20 text-white font-bold rounded-2xl text-lg backdrop-blur-md">CANCEL</button>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
     </div>
   );
 };
