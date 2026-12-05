@@ -1,3 +1,6 @@
+import { PublicIntake } from './PublicIntake';
+import { StaffGate } from './StaffGate';
+import { withPrivateDocuments, withoutTemporaryLinks } from './privateDocuments';
 import { submissionErrorMessage } from './submissionError';
 import { PRIVACY_POLICY_URL, SMS_TERMS_URL, VISIT_TEXT, PROMO_TEXT, TEXT_DISCLOSURE, makeTextPreferences, textPreferenceStatus, textPreferencesMatch } from './textPreferences';
 import { formatCheckIn } from './captureAndTime';
@@ -153,7 +156,7 @@ import { FormType, BaseFormData, MinorPiercingFormData } from './types';
 // --- Config ---
 const CONFIG_URL = 'https://ujqjxdmnlwbwrxmjuuwo.supabase.co';
 const CONFIG_KEY = 'sb_publishable_TD41jo-_8qNwmDzPe7GrjA_3qDaR5F3';
-const STAFF_PASSCODE = 'PINK';
+const staffClient = createClient(CONFIG_URL, CONFIG_KEY);
 
 // --- Components ---
 
@@ -563,7 +566,7 @@ const App = () => {
 
   // Supabase Client
   const supabase = useMemo(() => {
-    return createClient(CONFIG_URL, CONFIG_KEY);
+    return staffClient;
   }, []);
 
   const fetchForms = async () => {
@@ -574,8 +577,7 @@ const App = () => {
 
     if (data) {
       const seen = new Set();
-      const mappedForms = data
-        .map(d => ({ ...d.form_data, id: d.id, db_id: d.id, timestamp: d.created_at }))
+      const mappedForms = (await Promise.all(data.map(d => withPrivateDocuments({ ...d.form_data, id: d.id, db_id: d.id, timestamp: d.created_at }, supabase, CONFIG_URL))))
         .filter(f => {
           if (seen.has(f.id)) return false;
           seen.add(f.id);
@@ -633,7 +635,7 @@ const App = () => {
     };
     const { error } = await supabase
       .from('consent_forms')
-      .update({ form_data: finalForm })
+      .update({ form_data: withoutTemporaryLinks(finalForm, CONFIG_URL) })
       .eq('id', updatedForm.db_id || updatedForm.id);
 
     if (!error) {
@@ -778,188 +780,7 @@ const App = () => {
     };
   }, []);
 
-  const handleFormSubmit = async (formData: any) => {
-    const now = new Date();
-    const timestamp = now.getTime();
-    const isMinor = selectedFormType === 'minor-piercing';
-
-    // --- VALIDATION ---
-    if (!formData.aftercareAcknowledged) {
-      alert("You must acknowledge the aftercare instructions and legal release.");
-      return;
-    }
-
-    if (isMinor) {
-      if (!formData.adultSignature || !formData.minorSignature) {
-        alert("Both Guardian and Minor signatures are required.");
-        return;
-      }
-      if (!formData.parentGuardianName || !formData.phone) {
-        alert("Guardian name and phone number are required.");
-        return;
-      }
-    } else {
-      if (!formData.signature) {
-        alert("Your signature is required.");
-        return;
-      }
-    }
-
-    // 1. Prepare initial submission data (excluding base64 signatures and IDs)
-    const { signature, adultSignature, minorSignature, idPhoto, guardianIdPhoto, minorIdPhoto, minorBirthCert, ...restData } = formData;
-
-    const submission = {
-      ...restData,
-      type: selectedFormType,
-      textPreferences: makeTextPreferences({ ...formData, type: selectedFormType }, now.toISOString()),
-      submissionDate: now.toLocaleDateString(),
-      submissionTime: now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      timestamp: now.toISOString(),
-      isArchived: false
-    };
-
-    // 2. Insert initial row to get ID
-    const { data: insertedData, error: insertError } = await supabase
-      .from('consent_forms')
-      .insert([{
-        form_data: submission,
-        form_type: selectedFormType,
-        service_category: selectedFormType === 'minor-piercing' ? 'piercing' : selectedFormType,
-        is_minor: isMinor,
-        guardian_name: formData.parentGuardianName || null,
-        guardian_phone: isMinor ? formData.phone : null,
-        consent_agreed_input: formData.aftercareAcknowledged
-      }])
-      .select()
-      .single();
-
-    if (insertError) {
-      console.error("Consent save failed", { code: insertError.code || 'SAVE-ERROR' });
-      alert(submissionErrorMessage(insertError));
-      return;
-    }
-    if (!insertedData?.id) {
-      alert("Submission could not be confirmed. Code: SAVE-NO-RECORD. Keep this form open and ask staff to check before trying again.");
-      return;
-    }
-    if (!textPreferencesMatch(insertedData.form_data?.textPreferences, submission.textPreferences)) {
-      alert("The initial record was created, but the saved texting choices could not be verified. Code: SAVE-SMS-CHECK. Your signature has not been uploaded. Keep this form open and ask staff to check before trying again.");
-      return;
-    }
-
-    const formId = insertedData.id;
-
-    try {
-      // 3. Helper to upload base64 to storage
-      const uploadToStorage = async (base64: string, path: string) => {
-        if (!base64 || !base64.startsWith('data:')) return null;
-
-        try {
-          // Convert base64 to blob manually for better compatibility
-          const parts = base64.split(';base64,');
-          const contentType = parts[0].split(':')[1];
-          const raw = window.atob(parts[1]);
-          const rawLength = raw.length;
-          const uInt8Array = new Uint8Array(rawLength);
-          for (let i = 0; i < rawLength; ++i) {
-            uInt8Array[i] = raw.charCodeAt(i);
-          }
-          const blob = new Blob([uInt8Array], { type: contentType });
-
-          const { data: uploadData, error: uploadError } = await supabase.storage
-            .from('signatures')
-            .upload(path, blob, { contentType: contentType, upsert: true });
-
-          if (uploadError) throw uploadError;
-          return uploadData.path;
-        } catch (e: any) {
-          console.error("Error in uploadToStorage:", e);
-          throw new Error(`Storage upload failed: ${e.message}`);
-        }
-      };
-
-      // 4. Handle Signature and ID Uploads
-      let signatureUrl = null;
-      let guardianSignatureUrl = null;
-      let minorSignatureUrl = null;
-      let idPhotoUrl = null;
-      let guardianIdPhotoUrl = null;
-      let minorIdPhotoUrl = null;
-      let minorBirthCertUrl = null;
-
-      const getUrl = (path: string | null) => {
-        if (!path) return null;
-        return supabase.storage.from('signatures').getPublicUrl(path).data.publicUrl;
-      };
-
-      if (selectedFormType === 'minor-piercing') {
-        const gSigPath = await uploadToStorage(adultSignature, `consent/${formId}/guardian_sig_${timestamp}.png`);
-        const mSigPath = await uploadToStorage(minorSignature, `consent/${formId}/minor_sig_${timestamp}.png`);
-        const gIdPath = await uploadToStorage(guardianIdPhoto, `consent/${formId}/guardian_id_${timestamp}.jpg`);
-        const mIdPath = await uploadToStorage(minorIdPhoto, `consent/${formId}/minor_id_${timestamp}.jpg`);
-        const mbCertPath = await uploadToStorage(minorBirthCert, `consent/${formId}/minor_birth_cert_${timestamp}.jpg`);
-
-        guardianSignatureUrl = getUrl(gSigPath);
-        minorSignatureUrl = getUrl(mSigPath);
-        guardianIdPhotoUrl = getUrl(gIdPath);
-        minorIdPhotoUrl = getUrl(mIdPath);
-        minorBirthCertUrl = getUrl(mbCertPath);
-      } else {
-        const sigPath = await uploadToStorage(signature, `consent/${formId}/adult_sig_${timestamp}.png`);
-        const idPath = await uploadToStorage(idPhoto, `consent/${formId}/adult_id_${timestamp}.jpg`);
-
-        signatureUrl = getUrl(sigPath);
-        idPhotoUrl = getUrl(idPath);
-      }
-
-      // 5. Update row with signature URLs and consent flags
-      // Also update the form_data JSONB with the new URLs so they show up in the UI
-      const updatedFormData = {
-        ...submission,
-        signature: signatureUrl,
-        adultSignature: guardianSignatureUrl,
-        minorSignature: minorSignatureUrl,
-        idPhoto: idPhotoUrl,
-        guardianIdPhoto: guardianIdPhotoUrl,
-        minorIdPhoto: minorIdPhotoUrl,
-        minorBirthCert: minorBirthCertUrl
-      };
-
-      const { error: updateError } = await supabase
-        .from('consent_forms')
-        .update({
-          form_data: updatedFormData,
-          signature_url: signatureUrl,
-          guardian_signature_url: guardianSignatureUrl,
-          minor_signature_url: minorSignatureUrl,
-          consent_agreed: formData.aftercareAcknowledged,
-          consent_signed_at: formData.aftercareAcknowledged ? now.toISOString() : null,
-          waiver_version: 'v1'
-        })
-        .eq('id', formId);
-
-      if (updateError) throw updateError;
-
-      setView('success');
-    } catch (err: any) {
-      console.error("Upload/Update error:", err);
-      const errorMessage = err.message || "Unknown error";
-      alert(`Failed to save signature: ${errorMessage}. Please ensure the 'signatures' bucket exists in Supabase and has public upload permissions.`);
-      // Fail safely: delete the incomplete record
-      await supabase.from('consent_forms').delete().eq('id', formId);
-    }
-  };
-
-  const handleStaffLogin = () => {
-    if (passcodeInput.toUpperCase() === STAFF_PASSCODE) {
-      setMode('staff');
-      setView('staff-hub');
-      setIsPasscodeModalOpen(false);
-      setPasscodeInput('');
-    } else {
-      alert("Incorrect Passcode");
-    }
-  };
+  const handleStaffLogin = () => { setMode('staff'); setView('staff-hub'); setIsPasscodeModalOpen(false); };
 
   const filteredForms = forms.filter(f =>
     f.name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -1441,10 +1262,7 @@ const App = () => {
                   </div>
 
                   <div className="p-4 sm:p-8">
-                    <ConsentFormContent
-                      type={selectedFormType}
-                      onSubmit={handleFormSubmit}
-                    />
+                    <PublicIntake Form={ConsentFormContent} initialType={selectedFormType} />
                   </div>
                 </motion.div>
               )}
@@ -2785,8 +2603,21 @@ const PrintableDocument = ({ client }: { client: any }) => {
   );
 };
 
-const ConsentFormContent = ({ type, onSubmit }: { type: FormType, onSubmit: (data: any) => void }) => {
+const ConsentFormContent = ({ type, onSubmit, publicIntake = false, publicApproved = false, publicWaiting = false, publicError = '', onRequestPublicApproval, onApprovePublicPin, onReturnPublicCorrection }: {
+  type: FormType; onSubmit: (data: any) => void | Promise<void>;
+  publicIntake?: boolean; publicApproved?: boolean; publicWaiting?: boolean;
+  publicError?: string;
+  onRequestPublicApproval?: (data: any) => Promise<void>;
+  onApprovePublicPin?: (pin: string, data: any) => Promise<void>;
+  onReturnPublicCorrection?: () => Promise<void>;
+}) => {
   const [currentStep, setCurrentStep] = useState<1 | 2 | 3 | 4 | 5>(1);
+  const [sendingIdCheck, setSendingIdCheck] = useState(false);
+  const [approvalPin, setApprovalPin] = useState('');
+  const [physicalIdConfirmed, setPhysicalIdConfirmed] = useState(false);
+  const [pinApprovalError, setPinApprovalError] = useState('');
+  const [approvingPin, setApprovingPin] = useState(false);
+  useEffect(() => { if (publicIntake && publicApproved) setCurrentStep(5); }, [publicIntake, publicApproved]);
   const [submitting, setSubmitting] = useState(false);
   const [passcodeAttempt, setPasscodeAttempt] = useState('');
   const [passcodeError, setPasscodeError] = useState('');
@@ -2813,6 +2644,7 @@ const ConsentFormContent = ({ type, onSubmit }: { type: FormType, onSubmit: (dat
     signature: '',
     // Minor specific
     parentGuardianName: '',
+    guardianDOB: '',
     minorName: '',
     relationToMinor: '',
     minorIdPhoto: '',
@@ -2857,10 +2689,10 @@ const ConsentFormContent = ({ type, onSubmit }: { type: FormType, onSubmit: (dat
     if (isUnderage) return false;
     if (!formData.dob) return false;
     if (isMinor) {
-      return Boolean(formData.parentGuardianName && formData.minorName && formData.phone && formData.address);
+      return Boolean(formData.parentGuardianName && formData.minorName && formData.relationToMinor && formData.phone && formData.address && formData.guardianDOB && (calculateAge(formData.guardianDOB) ?? -1) >= 18 && (calculatedAge ?? 18) < 18);
     }
     return Boolean(formData.name && formData.phone && formData.address);
-  }, [formData, isMinor, isUnderage]);
+  }, [formData, isMinor, isUnderage, publicIntake, publicApproved, calculatedAge]);
 
   const canGoToStep4 = useMemo(() => {
     if (isMinor) {
@@ -2870,7 +2702,7 @@ const ConsentFormContent = ({ type, onSubmit }: { type: FormType, onSubmit: (dat
   }, [formData, isMinor]);
 
   const canSubmit = useMemo(() => {
-    if (isUnderage || !formData.staffVerified) return false;
+    if (isUnderage || !(publicIntake ? publicApproved : formData.staffVerified)) return false;
 
     if (isMinor) {
       return Boolean(
@@ -2890,16 +2722,24 @@ const ConsentFormContent = ({ type, onSubmit }: { type: FormType, onSubmit: (dat
       formData.signature &&
       formData.aftercareAcknowledged
     );
-  }, [formData, isMinor, isUnderage]);
+  }, [formData, isMinor, isUnderage, publicIntake, publicApproved, calculatedAge]);
 
-  const handleVerifyStaffPasscode = (e: React.FormEvent) => {
+  const handleVerifyStaffPasscode = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (passcodeAttempt.trim().toUpperCase() === STAFF_PASSCODE.toUpperCase()) {
+    setPasscodeError('');
+    try {
+      const { data: { user }, error: userError } = await staffClient.auth.getUser();
+      if (userError || !user?.email) throw new Error('Please sign in again.');
+      const { error: loginError } = await staffClient.auth.signInWithPassword({ email: user.email, password: passcodeAttempt });
+      if (loginError) throw new Error('Incorrect staff password.');
+      const { data, error } = await staffClient.rpc('pink_elephant_is_staff');
+      if (error || data !== true) throw new Error('This account does not have staff access.');
       setFormData((prev: any) => ({ ...prev, staffVerified: true }));
-      setPasscodeError('');
       setCurrentStep(5);
-    } else {
-      setPasscodeError('Invalid staff passcode. Please ask receptionist or artist to enter passcode.');
+    } catch (error) {
+      setPasscodeError(error instanceof Error ? error.message : 'Could not verify staff access.');
+    } finally {
+      setPasscodeAttempt('');
     }
   };
 
@@ -3043,6 +2883,7 @@ const ConsentFormContent = ({ type, onSubmit }: { type: FormType, onSubmit: (dat
             {isMinor ? (
               <>
                 <FormField label="Parent / Guardian Name" name="parentGuardianName" value={formData.parentGuardianName} onChange={handleChange} icon={User} required />
+                <FormField label="Parent / Guardian Date of Birth (18+)" name="guardianDOB" type="date" value={formData.guardianDOB} onChange={handleChange} icon={Calendar} required />
                 <FormField label="Minor Name" name="minorName" value={formData.minorName} onChange={handleChange} icon={User} required />
                 <FormField label="Relation to Minor" name="relationToMinor" value={formData.relationToMinor} onChange={handleChange} icon={Users} required />
               </>
@@ -3182,7 +3023,45 @@ const ConsentFormContent = ({ type, onSubmit }: { type: FormType, onSubmit: (dat
       )}
 
       {/* STEP 4: PHYSICAL STAFF VERIFICATION GATE (PASSCODE LOCK) */}
-      {currentStep === 4 && (
+      {currentStep === 4 && publicIntake && (
+        <section className="p-6 rounded-3xl border border-pink-200 bg-pink-50 space-y-5 text-center">
+          <h2 className="text-xl font-bold">Hand your phone & physical ID to staff</h2>
+          <p>Staff: compare the person and their original physical ID with the details and photo below. Check age and, for minor intake, guardian presence and supporting documents before approving.</p>
+          {publicError && <p role="alert" className="p-4 bg-red-50 border border-red-300 text-red-800 rounded-xl text-left">{publicError}</p>}
+          <div className="bg-white border border-pink-200 rounded-2xl p-4 text-left space-y-3">
+            <p><strong>Name:</strong> {isMinor ? formData.minorName : formData.name}</p>
+            <p><strong>Date of birth:</strong> {formData.dob}</p>
+            {isMinor && <><p><strong>Guardian:</strong> {formData.parentGuardianName} · {formData.guardianDOB}</p><p><strong>Relationship:</strong> {formData.relationToMinor}</p></>}
+            <img src={isMinor ? formData.guardianIdPhoto : formData.idPhoto} alt={isMinor ? 'Submitted guardian ID for comparison' : 'Submitted ID for comparison'} className="max-h-64 max-w-full mx-auto rounded-xl object-contain" />
+            {isMinor && <img src={formData.minorBirthCert} alt="Minor supporting document for comparison" className="max-h-64 max-w-full mx-auto rounded-xl object-contain" />}
+          </div>
+          <form className="space-y-4 text-left" onSubmit={async event => {
+            event.preventDefault();
+            if (!physicalIdConfirmed || approvingPin) return;
+            setApprovingPin(true); setPinApprovalError('');
+            try { await onApprovePublicPin?.(approvalPin, formData); }
+            catch (error) { setPinApprovalError(error instanceof Error ? error.message : 'Approval failed.'); }
+            finally { setApprovalPin(''); setApprovingPin(false); }
+          }}>
+            <label className="flex items-start gap-3 text-sm"><input type="checkbox" checked={physicalIdConfirmed} onChange={event => setPhysicalIdConfirmed(event.target.checked)} className="mt-1" />I am staff. I checked the original physical ID, matched the person and submitted information, and verified age and required guardian documents.</label>
+            <label className="block text-sm font-bold">Staff approval PIN<input type="password" autoComplete="off" autoCapitalize="none" spellCheck={false} value={approvalPin} onChange={event => setApprovalPin(event.target.value)} className="form-input mt-2" maxLength={64} required /></label>
+            {pinApprovalError && <p role="alert" className="text-red-700 text-sm">{pinApprovalError}</p>}
+            <button type="submit" className="btn-primary w-full" disabled={!physicalIdConfirmed || !approvalPin || approvingPin}>{approvingPin ? 'Checking approval…' : 'Approve ID & unlock signature'}</button>
+            <p className="text-xs">Use your dedicated approval PIN, not your account password. This approves only this intake and does not open the staff dashboard. Give the phone back to the customer after approval.</p>
+          </form>
+          <p className="text-sm">Wrong information or the wrong ID photo? Don’t approve. Ask the customer to correct it before signing. Keep this page open until the waiver is saved.</p>
+          {publicWaiting && <button type="button" className="underline text-sm" disabled={approvingPin} onClick={async () => {
+            setPinApprovalError('');
+            try {
+              await onReturnPublicCorrection?.();
+              setApprovalPin(''); setPhysicalIdConfirmed(false); setCurrentStep(2);
+            } catch { setPinApprovalError('Could not return the form for correction. Please try again.'); }
+          }}>Return for correction</button>}
+          {!publicWaiting && <button type="button" className="underline text-sm" onClick={() => setCurrentStep(3)}>Back to ID photos</button>}
+        </section>
+      )}
+
+      {currentStep === 4 && !publicIntake && (
         <div className="space-y-6 animate-fadeIn">
           <div className="p-6 bg-amber-50 rounded-3xl border-2 border-amber-300 text-amber-950 space-y-4 text-center shadow-lg">
             <div className="w-16 h-16 bg-amber-500/20 text-amber-700 rounded-full flex items-center justify-center mx-auto">
@@ -3349,5 +3228,6 @@ const ConsentFormContent = ({ type, onSubmit }: { type: FormType, onSubmit: (dat
 
 const rootElement = document.getElementById('root');
 if (rootElement) {
-  createRoot(rootElement).render(<App />);
+  const isStaff = window.location.pathname === '/staff';
+  createRoot(rootElement).render(isStaff ? <StaffGate client={staffClient}><App /></StaffGate> : <PublicIntake Form={ConsentFormContent} />);
 }
