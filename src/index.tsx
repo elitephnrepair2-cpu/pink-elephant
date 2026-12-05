@@ -152,7 +152,7 @@ import { FormType, BaseFormData, MinorPiercingFormData } from './types';
 
 // --- Config ---
 const CONFIG_URL = 'https://ujqjxdmnlwbwrxmjuuwo.supabase.co';
-const CONFIG_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InVqcWp4ZG1ubHdid3J4bWp1dXdvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjM2MDU3MDMsImV4cCI6MjA3OTE4MTcwM30.0yDhBtDJsdeLIjDMq7_LopVS9mmXlqpQGxc_TTZhhGQ';
+const CONFIG_KEY = 'sb_publishable_TD41jo-_8qNwmDzPe7GrjA_3qDaR5F3';
 const STAFF_PASSCODE = 'PINK';
 
 // --- Components ---
