@@ -1,5 +1,4 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { PRIVACY_POLICY_URL, SMS_TERMS_URL } from './textPreferences';
 import type { FormType } from './types';
 
 type Receipt = { id: string; token: string };
@@ -27,9 +26,7 @@ export async function prepareImage(value: string): Promise<string> {
   return compressed;
 }
 
-export function PublicIntake({ Form, initialType = null }: { Form: React.ComponentType<any>; initialType?: FormType | null }) {
-  const [type, setType] = useState<FormType | null>(initialType);
-  const [saved, setSaved] = useState(false);
+export function PublicIntake({ Form, initialType: type, onSaved }: { Form: React.ComponentType<any>; initialType: FormType; onSaved: () => void }) {
   const [approved, setApproved] = useState(false);
   const [waiting, setWaiting] = useState(false);
   const [error, setError] = useState('');
@@ -89,7 +86,7 @@ export function PublicIntake({ Form, initialType = null }: { Form: React.Compone
       const result = await api('complete', receipt.current, { ...images, aftercareAcknowledged: data.aftercareAcknowledged });
       if (result.saved !== true) throw new Error('Could not verify your saved waiver.');
       receipt.current = null; frozenDraft.current = null;
-      setSaved(true);
+      onSaved();
     } catch (error) { setError(error instanceof Error ? error.message : 'Could not save your waiver.'); throw error; }
   };
 
@@ -108,28 +105,8 @@ export function PublicIntake({ Form, initialType = null }: { Form: React.Compone
     setWaiting(false); setApproved(false); setError('');
   };
 
-  return <div className="min-h-screen bg-[#fff8f5] px-4 py-8 text-[#502237]">
-    <main className="max-w-3xl mx-auto">
-      <header className="text-center mb-7">
-        <h1 className="text-3xl font-black mt-3">A little paperwork. A little pink.</h1>
-        <p className="mt-2 text-sm">Your tattoo & piercing intake · No account needed</p>
-      </header>
-      {saved ? <section className="bg-white rounded-3xl border border-pink-200 p-8 text-center space-y-4">
-        <h2 className="text-2xl font-bold">You’re checked in ♡</h2>
-        <p>Your waiver and signature are saved. Check with the front desk for your next step.</p>
-        <a className="btn-primary" href="https://www.pinkelephantparlor.com/">Visit our website</a>
-      </section> : <>
-        {!type ? <section className="space-y-4">
-          <h2 className="font-bold text-xl text-center">What brings you in today?</h2>
-          {(['tattoo','piercing','minor-piercing'] as FormType[]).map(value => <button key={value} type="button" className="btn-primary w-full" onClick={() => setType(value)}>{value === 'minor-piercing' ? 'Piercing with parent / guardian' : value}</button>)}
-          <p className="text-sm text-center">Have your physical ID ready. A parent or guardian must be present for minor intake. Staff will confirm service eligibility before proceeding.</p>
-        </section> : <section className="bg-white rounded-3xl border border-pink-200 p-5 sm:p-8 shadow-sm">
-          {error && <p role="alert" className="border border-red-200 bg-red-50 text-red-800 p-4 rounded-xl mb-5">{error}</p>}
-          <Form type={type} onSubmit={submit} publicIntake publicApproved={approved} publicWaiting={waiting} publicError={error} onRequestPublicApproval={requestApproval} onApprovePublicPin={approveOnPhone} onReturnPublicCorrection={returnForCorrection} />
-        </section>}
-      </>}
-      <div className="text-center mt-6"><a href="/staff" className="underline text-sm">Staff sign-in</a></div>
-      <footer className="text-center text-sm mt-7 flex justify-center gap-4"><a href={PRIVACY_POLICY_URL} target="_blank" rel="noopener noreferrer" className="underline">Privacy Policy</a><a href={SMS_TERMS_URL} target="_blank" rel="noopener noreferrer" className="underline">SMS Terms</a></footer>
-    </main>
-  </div>;
+  return <>
+    {error && <p role="alert" className="border border-red-200 bg-red-50 text-red-800 p-4 rounded-xl mb-5">{error}</p>}
+    <Form type={type} onSubmit={submit} publicIntake publicApproved={approved} publicWaiting={waiting} publicError={error} onRequestPublicApproval={requestApproval} onApprovePublicPin={approveOnPhone} onReturnPublicCorrection={returnForCorrection} />
+  </>;
 }

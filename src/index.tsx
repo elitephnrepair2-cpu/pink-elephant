@@ -537,16 +537,9 @@ const InfoItem = ({ label, value }: { label: string, value: string }) => (
 
 // --- Main App ---
 
-const App = () => {
-  const [mode, setMode] = useState<'kiosk' | 'staff'>(() => {
-    const savedMode = localStorage.getItem('pe_app_mode');
-    return (savedMode as 'kiosk' | 'staff') || 'kiosk';
-  });
-  const [view, setView] = useState<'hub' | 'menu' | 'form' | 'success' | 'staff-queue' | 'staff-settings' | 'public-queue' | 'staff-history' | 'staff-artists' | 'staff-hub' | 'staff-artist-info-sheet'>(() => {
-    const params = new URLSearchParams(window.location.search);
-    const savedView = localStorage.getItem('pe_app_view');
-    return (savedView as any) || 'hub';
-  });
+const App = ({ staffAccess = false }: { staffAccess?: boolean }) => {
+  const [mode, setMode] = useState<'kiosk' | 'staff'>(staffAccess ? 'staff' : 'kiosk');
+  const [view, setView] = useState<'hub' | 'menu' | 'form' | 'success' | 'staff-queue' | 'staff-settings' | 'public-queue' | 'staff-history' | 'staff-artists' | 'staff-hub' | 'staff-artist-info-sheet'>(staffAccess ? 'staff-hub' : 'hub');
   const [selectedFormType, setSelectedFormType] = useState<FormType>('tattoo');
   const [queueFilter, setQueueFilter] = useState<'tattoo' | 'piercing'>('tattoo');
   const [staffQueueFilter, setStaffQueueFilter] = useState<'all' | 'tattoo' | 'piercing'>('all');
@@ -570,6 +563,7 @@ const App = () => {
   }, []);
 
   const fetchForms = async () => {
+    if (!staffAccess) return;
     const { data, error } = await supabase
       .from('consent_forms')
       .select('*')
@@ -588,6 +582,7 @@ const App = () => {
   };
 
   const fetchArtists = async () => {
+    if (!staffAccess) return;
     const { data, error } = await supabase
       .from('artists')
       .select('*')
@@ -753,6 +748,7 @@ const App = () => {
   }, [view]);
 
   useEffect(() => {
+    if (!staffAccess) return;
     fetchForms();
     fetchArtists();
 
@@ -780,7 +776,10 @@ const App = () => {
     };
   }, []);
 
-  const handleStaffLogin = () => { setMode('staff'); setView('staff-hub'); setIsPasscodeModalOpen(false); };
+  const handleStaffLogin = () => {
+    if (!staffAccess) { window.location.assign('/staff'); return; }
+    setMode('staff'); setView('staff-hub'); setIsPasscodeModalOpen(false);
+  };
 
   const filteredForms = forms.filter(f =>
     f.name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -894,7 +893,7 @@ const App = () => {
 
                     <div className="pt-6 border-t border-slate-100">
                       <button
-                        onClick={() => { setIsPasscodeModalOpen(true); setIsSidebarOpen(false); }}
+                        onClick={() => { handleStaffLogin(); setIsSidebarOpen(false); }}
                         className="w-full flex items-center gap-3 px-4 py-3 rounded-xl font-bold text-slate-400 hover:text-primary transition-all"
                       >
                         <Lock size={20} />
@@ -1041,7 +1040,7 @@ const App = () => {
                   {/* Staff Access Footer */}
                   <div className="pt-4">
                     <button
-                      onClick={() => setIsPasscodeModalOpen(true)}
+                      onClick={() => handleStaffLogin()}
                       className="w-full py-4 bg-slate-100 rounded-2xl text-slate-400 font-black uppercase tracking-widest text-xs flex items-center justify-center gap-2 hover:bg-slate-200 transition-all"
                     >
                       <Lock size={14} /> Staff Access
@@ -1125,7 +1124,7 @@ const App = () => {
                   </button>
 
                   <button
-                    onClick={() => setIsPasscodeModalOpen(true)}
+                    onClick={() => handleStaffLogin()}
                     className="mt-8 sm:mt-12 text-slate-400 font-black text-[10px] sm:text-xs hover:text-primary transition-colors uppercase tracking-[0.2em] sm:tracking-[0.3em] py-4"
                   >
                     Staff Dashboard Access
@@ -1235,7 +1234,7 @@ const App = () => {
 
                   <div className="p-4 sm:p-8 border-t border-slate-100 bg-slate-50/50">
                     <button
-                      onClick={() => setIsPasscodeModalOpen(true)}
+                      onClick={() => handleStaffLogin()}
                       className="w-full py-4 text-slate-400 font-black text-[10px] sm:text-xs hover:text-primary transition-colors uppercase tracking-[0.2em] sm:tracking-[0.3em]"
                     >
                       Staff Dashboard Access
@@ -1262,7 +1261,7 @@ const App = () => {
                   </div>
 
                   <div className="p-4 sm:p-8">
-                    <PublicIntake Form={ConsentFormContent} initialType={selectedFormType} />
+                    <PublicIntake Form={ConsentFormContent} initialType={selectedFormType} onSaved={() => { setView('success'); if (staffAccess) fetchForms(); }} />
                   </div>
                 </motion.div>
               )}
@@ -3024,8 +3023,9 @@ const ConsentFormContent = ({ type, onSubmit, publicIntake = false, publicApprov
 
       {/* STEP 4: PHYSICAL STAFF VERIFICATION GATE (PASSCODE LOCK) */}
       {currentStep === 4 && publicIntake && (
-        <section className="p-6 rounded-3xl border border-pink-200 bg-pink-50 space-y-5 text-center">
-          <h2 className="text-xl font-bold">Hand your phone & physical ID to staff</h2>
+        <section className="p-6 rounded-3xl border-2 border-amber-300 bg-amber-50 space-y-5 text-center text-amber-950">
+          <div className="w-16 h-16 bg-amber-500/20 text-amber-700 rounded-full flex items-center justify-center mx-auto"><Lock size={36} /></div>
+          <h2 className="text-xl font-black uppercase tracking-tight">Physical ID Check Required</h2>
           <p>Staff: compare the person and their original physical ID with the details and photo below. Check age and, for minor intake, guardian presence and supporting documents before approving.</p>
           {publicError && <p role="alert" className="p-4 bg-red-50 border border-red-300 text-red-800 rounded-xl text-left">{publicError}</p>}
           <div className="bg-white border border-pink-200 rounded-2xl p-4 text-left space-y-3">
@@ -3229,5 +3229,5 @@ const ConsentFormContent = ({ type, onSubmit, publicIntake = false, publicApprov
 const rootElement = document.getElementById('root');
 if (rootElement) {
   const isStaff = window.location.pathname === '/staff';
-  createRoot(rootElement).render(isStaff ? <StaffGate client={staffClient}><App /></StaffGate> : <PublicIntake Form={ConsentFormContent} />);
+  createRoot(rootElement).render(isStaff ? <StaffGate client={staffClient}><App staffAccess /></StaffGate> : <App />);
 }
