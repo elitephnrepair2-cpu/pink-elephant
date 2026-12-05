@@ -2450,6 +2450,11 @@ const PrintableDocument = ({ client }: { client: any }) => {
           <h2 className="text-base font-bold mt-1 uppercase underline mb-0">
             {client.type.replace('-', ' ')} consent and release form
           </h2>
+          <p className="mt-2 border border-black py-1 px-2 text-[11px]">
+            <strong>Paperwork submitted — date &amp; time:</strong>{' '}
+            {formatCheckIn(client.timestamp || client.created_at)}
+            <span className="block text-[9px]">Houston, Texas local time · Original submission time</span>
+          </p>
         </div>
 
         {/* Legal Text */}
@@ -2495,7 +2500,6 @@ const PrintableDocument = ({ client }: { client: any }) => {
         {/* Client Info */}
         <div className="grid grid-cols-2 gap-x-6 gap-y-1 mb-2">
           <div className="border-b border-black pb-0.5"><strong>Name:</strong> {client.name || client.minorName}</div>
-          <div className="border-b border-black pb-0.5"><strong>Paperwork submitted:</strong> {formatCheckIn(client.timestamp || client.created_at)}</div>
           <div className="border-b border-black pb-0.5"><strong>Address:</strong> {client.address}</div>
           <div className="border-b border-black pb-0.5"><strong>Phone#:</strong> {client.phone}</div>
           <div className="col-span-2 grid grid-cols-3 gap-4">
