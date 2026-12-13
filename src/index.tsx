@@ -1,3 +1,4 @@
+import { clearActiveQueue } from './clearActiveQueue';
 import { PublicIntake } from './PublicIntake';
 import { StaffGate } from './StaffGate';
 import { withPrivateDocuments, withoutTemporaryLinks } from './privateDocuments';
@@ -646,8 +647,27 @@ const App = ({ staffAccess = false }: { staffAccess?: boolean }) => {
     }
   };
 
+  const [clearingQueue, setClearingQueue] = useState(false);
+  const clearQueueVisits = async (visits: any[]) => {
+    if (clearingQueue) return;
+    const ids = [...new Set<string>(visits.filter(f => !f.isArchived).map(f => f.db_id || f.id).filter(Boolean))];
+    if (!ids.length) { alert('Select an active visit to clear.'); return; }
+    if (!confirm(`Clear ${ids.length} visit(s) from the queue? Signed forms, signatures and ID images will remain in Form History.`)) return;
+    setClearingQueue(true);
+    try {
+      await clearActiveQueue(supabase, ids);
+      setSelectedFormIds(new Set());
+      setViewingForm(null);
+      await fetchForms();
+    } catch (error) {
+      alert(error instanceof Error ? error.message : 'Could not verify queue clearing. Refresh before retrying.');
+      await fetchForms();
+    } finally { setClearingQueue(false); }
+  };
+
   const handleDelete = async (form: any) => {
     if (!form) return;
+    if (!form.isArchived) { await clearQueueVisits([form]); return; }
     const idToDelete = form.db_id || form.id;
     if (!idToDelete) {
       alert("Could not find form ID to delete.");
@@ -686,6 +706,10 @@ const App = ({ staffAccess = false }: { staffAccess?: boolean }) => {
 
   const handleDeleteSelected = async () => {
     if (selectedFormIds.size === 0) return;
+    if (view === 'staff-queue') {
+      await clearQueueVisits(forms.filter(f => selectedFormIds.has(f.id)));
+      return;
+    }
     if (!confirm(`Are you sure you want to permanently delete ${selectedFormIds.size} form(s)?`)) return;
 
     const idsToDelete = Array.from(selectedFormIds);
@@ -716,27 +740,7 @@ const App = ({ staffAccess = false }: { staffAccess?: boolean }) => {
       return f.type === 'piercing' || f.type === 'minor-piercing';
     });
     
-    if (visibleForms.length === 0) {
-      alert("There are no forms matching your filter to delete.");
-      return;
-    }
-    
-    if (!confirm(`Are you sure you want to permanently delete ALL ${visibleForms.length} visible form(s)? This action cannot be undone.`)) return;
-
-    const idsToDelete = visibleForms.map(f => f.id);
-    const { error } = await supabase
-      .from('consent_forms')
-      .delete()
-      .in('id', idsToDelete);
-
-    if (error) {
-      console.error("Delete error:", error);
-      alert("Failed to delete forms: " + error.message);
-    } else {
-      setSelectedFormIds(new Set());
-      setViewingForm(null);
-      fetchForms();
-    }
+    await clearQueueVisits(visibleForms);
   };
 
   useEffect(() => {
@@ -1627,18 +1631,20 @@ const App = ({ staffAccess = false }: { staffAccess?: boolean }) => {
                       <div className="flex gap-2">
                         <button
                           onClick={handleDeleteAll}
+                          disabled={clearingQueue}
                           className="flex flex-col items-center justify-center h-12 px-4 border border-red-500 bg-red-50 text-red-600 hover:bg-red-100 transition-all font-bold text-[10px] uppercase tracking-widest"
                         >
                           <Trash2 size={16} className="mb-1" />
-                          Delete All
+                          Clear Queue
                         </button>
                         {selectedFormIds.size > 0 && (
                           <button
                             onClick={handleDeleteSelected}
+                            disabled={clearingQueue}
                             className="flex flex-col items-center justify-center h-12 px-4 border border-red-500 bg-red-50 text-red-600 hover:bg-red-100 transition-all font-bold text-[10px] uppercase tracking-widest"
                           >
                             <Trash2 size={16} className="mb-1" />
-                            Delete ({selectedFormIds.size})
+                            Clear Selected ({selectedFormIds.size})
                           </button>
                         )}
                         <button
@@ -1709,6 +1715,9 @@ const App = ({ staffAccess = false }: { staffAccess?: boolean }) => {
                             <div className="flex items-center gap-2">
                               <span className="text-xs font-bold text-slate-400">{form.submissionTime}</span>
                               <button
+                                disabled={clearingQueue}
+                                aria-label="Clear from queue"
+                                title="Clear from queue; keep signed form"
                                 onClick={(e) => { e.stopPropagation(); handleDelete(form); }}
                                 className="p-1.5 text-slate-300 hover:text-red-500 hover:bg-red-50 rounded-lg transition-all opacity-0 group-hover:opacity-100"
                               >
@@ -2249,9 +2258,9 @@ const App = ({ staffAccess = false }: { staffAccess?: boolean }) => {
                     </div>
                   </div>
                   <div className="flex items-center gap-2 sm:gap-3 w-full sm:w-auto">
-                    <button onClick={() => handleDelete(viewingForm)} className="btn-secondary px-3 sm:px-4 py-2 sm:py-3 text-red-500 hover:bg-red-50 hover:border-red-200 flex-1 sm:flex-none">
+                    <button disabled={clearingQueue} onClick={() => handleDelete(viewingForm)} className="btn-secondary px-3 sm:px-4 py-2 sm:py-3 text-red-500 hover:bg-red-50 hover:border-red-200 flex-1 sm:flex-none">
                       <Trash2 size={16} className="sm:w-[18px] sm:h-[18px]" />
-                      <span className="text-xs sm:text-sm">Delete</span>
+                      <span className="text-xs sm:text-sm">{viewingForm.isArchived ? 'Delete' : 'Clear from Queue'}</span>
                     </button>
                     <button onClick={() => window.print()} className="btn-primary px-4 sm:px-6 py-2 sm:py-3 shadow-lg shadow-primary/20 flex-1 sm:flex-none">
                       <Printer size={16} className="sm:w-[18px] sm:h-[18px]" />
@@ -3235,3 +3244,4 @@ if (rootElement) {
   const isStaff = window.location.pathname === '/staff';
   createRoot(rootElement).render(isStaff ? <StaffGate client={staffClient}><App staffAccess /></StaffGate> : <App />);
 }
+
