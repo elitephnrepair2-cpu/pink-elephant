@@ -760,12 +760,7 @@ const App = ({ staffAccess = false }: { staffAccess?: boolean }) => {
       .channel('forms-changes')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'consent_forms' }, () => {
         fetchForms();
-        // Force a page reload if the user is on the queue view, to make the UI update correctly
-        // We do this by checking if the URL contains mode=kiosk or if the view state is queue
-        const currentView = localStorage.getItem('pe_app_view');
-        if (currentView === 'public-queue' || currentView === 'staff-queue') {
-          window.location.reload();
-        }
+
       })
       .subscribe();
 
